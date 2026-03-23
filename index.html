@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Car Finder (No API)</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+body { margin:0; font-family:Arial; background:#111; color:#fff; }
+#map { height:60vh; }
+
+.controls {
+    padding:10px;
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+}
+
+button {
+    flex:1;
+    padding:12px;
+    border:none;
+    border-radius:8px;
+    color:#fff;
+    font-weight:bold;
+}
+
+.save { background:#00c853; }
+.return { background:#2962ff; }
+.clear { background:#d50000; }
+
+textarea, input {
+    width:100%;
+    padding:8px;
+    border-radius:6px;
+    border:none;
+}
+
+img { width:100%; margin-top:10px; border-radius:8px; }
+</style>
+</head>
+
+<body>
+
+<div id="map"></div>
+
+<div class="controls">
+<button class="save" onclick="saveLocation()">Save Location</button>
+<button class="return" onclick="returnToCar()">Return</button>
+<button class="clear" onclick="clearData()">Clear</button>
+
+<input type="file" accept="image/*" capture="environment" onchange="savePhoto(event)">
+<textarea id="notes" placeholder="Parking notes..."></textarea>
+</div>
+
+<img id="preview"/>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+let map = L.map('map').setView([0,0], 18);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'© OpenStreetMap'
+}).addTo(map);
+
+let userMarker, carMarker, pathLine, reverseLine;
+
+let path = JSON.parse(localStorage.getItem("path")) || [];
+let carLocation = JSON.parse(localStorage.getItem("carLocation"));
+let photo = localStorage.getItem("photo");
+let notes = localStorage.getItem("notes") || "";
+
+document.getElementById("notes").value = notes;
+if(photo) document.getElementById("preview").src = photo;
+
+pathLine = L.polyline(path, {color:'cyan'}).addTo(map);
+
+// TRACK GPS
+navigator.geolocation.watchPosition(pos=>{
+    let lat = pos.coords.latitude;
+    let lng = pos.coords.longitude;
+
+    let point = [lat,lng];
+
+    if(!userMarker){
+        userMarker = L.marker(point).addTo(map);
+    } else {
+        userMarker.setLatLng(point);
+    }
+
+    map.setView(point);
+
+    if(path.length === 0 || getDistance(path[path.length-1], point) > 5){
+        path.push(point);
+        localStorage.setItem("path", JSON.stringify(path));
+        pathLine.setLatLngs(path);
+    }
+
+}, err=>alert(err.message), {enableHighAccuracy:true});
+
+// SAVE CAR
+function saveLocation(){
+    if(path.length === 0) return alert("No GPS");
+
+    carLocation = path[path.length-1];
+    localStorage.setItem("carLocation", JSON.stringify(carLocation));
+
+    if(carMarker) map.removeLayer(carMarker);
+
+    carMarker = L.marker(carLocation).addTo(map);
+
+    alert("Vehicle saved");
+}
+
+// CLEAR
+function clearData(){
+    localStorage.clear();
+    location.reload();
+}
+
+// DISTANCE (HAVERSINE)
+function getDistance(a,b){
+    let R = 6371e3;
+    let φ1 = a[0]*Math.PI/180;
+    let φ2 = b[0]*Math.PI/180;
+    let Δφ = (b[0]-a[0])*Math.PI/180;
+    let Δλ = (b[1]-a[1])*Math.PI/180;
+
+    let x = Math.sin(Δφ/2)**2 +
+            Math.cos(φ1)*Math.cos(φ2) *
+            Math.sin(Δλ/2)**2;
+
+    let y = 2*Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
+    return R*y;
+}
+
+// FIND NEAREST
+function getNearestPoint(current){
+    let min = Infinity;
+    let index = 0;
+
+    path.forEach((p,i)=>{
+        let d = getDistance(p, current);
+        if(d < min){
+            min = d;
+            index = i;
+        }
+    });
+
+    return index;
+}
+
+// RETURN LOGIC
+function returnToCar(){
+    if(!carLocation) return alert("Save vehicle first");
+
+    navigator.geolocation.getCurrentPosition(pos=>{
+
+        let current = [pos.coords.latitude, pos.coords.longitude];
+
+        let index = getNearestPoint(current);
+
+        let reversePath = path.slice(0, index+1).reverse();
+
+        if(reverseLine) map.removeLayer(reverseLine);
+
+        reverseLine = L.polyline(reversePath, {color:'yellow', weight:5}).addTo(map);
+
+        speak("Follow the yellow path to reach your vehicle");
+
+    });
+}
+
+// VOICE
+function speak(text){
+    let s = new SpeechSynthesisUtterance(text);
+    speechSynthesis.speak(s);
+}
+
+// PHOTO
+function savePhoto(e){
+    let reader = new FileReader();
+    reader.onload = ()=>{
+        localStorage.setItem("photo", reader.result);
+        document.getElementById("preview").src = reader.result;
+    };
+    reader.readAsDataURL(e.target.files[0]);
+}
+
+// NOTES
+document.getElementById("notes").addEventListener("input", e=>{
+    localStorage.setItem("notes", e.target.value);
+});
+window.open(`https://www.google.com/maps?q=${carLocation[0]},${carLocation[1]}`);
+</script>
+
+</body>
+</html>
